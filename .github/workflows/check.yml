@@ -1,0 +1,49 @@
+name: check
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck scripts/*.sh
+      - name: site.env has every setting
+        run: |
+          set -euo pipefail
+          . ./site.env
+          : "${NAME:?}" "${SOURCE_REPO:?}" "${SOURCE_SHA:?}" "${HOST:?}" "${SSH_HOST:?}" "${CID_ISSUER:?}" \
+            "${LLAMA_BUILD:?}" "${LLAMA_SHA256:?}" "${MODEL_URL:?}" "${MODEL_SHA256:?}" "${MODEL_ALIAS:?}"
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "SOURCE_SHA must be a full commit SHA"; exit 1; }
+          [[ "$CID_ISSUER" == https://ru-id.cumuluscloud.app ]] || { echo "Russian accounts must sign in at Cumulus ID Russia"; exit 1; }
+          ! grep -rn -i 'anthropic_api_key=\|claude-' site.env scripts/setup.sh
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: package builds without the anthropic SDK
+        run: DRY_RUN=1 DRY_RUN_OUT=/tmp/zerkalo.tgz bash scripts/deploy.sh
+      - name: end-to-end test (mock model, stub Cumulus ID)
+        run: |
+          set -euo pipefail
+          . ./site.env
+          mkdir -p /tmp/z && tar -xzf /tmp/zerkalo.tgz -C /tmp/z
+          python -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q --no-index --find-links /tmp/z/wheels pydantic networkx pyyaml
+          ! /tmp/venv/bin/python -c 'import anthropic'
+          PYTHONPATH=/tmp/z/zerkalo-src /tmp/venv/bin/python -m unittest tests.test_app -v
+  live:
+    # Checks the public service from GitHub's network (outside Russia). Manual only.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/check.sh

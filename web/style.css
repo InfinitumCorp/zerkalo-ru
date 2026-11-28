@@ -1,0 +1,21 @@
+:root { --ink: #111; --muted: #666; --line: #e6e6e6; --accent: #1a56db; --bg: #fff; --err: #b42318; }
+@media (prefers-color-scheme: dark) { :root { --ink: #eee; --muted: #9a9a9a; --line: #2a2a2a; --accent: #7aa2ff; --bg: #111; --err: #ff8a80; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Helvetica Neue", Helvetica, Arial, sans-serif; }
+.bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.brand { font-weight: 700; letter-spacing: .08em; }
+main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 28px; margin: 8px 0; } h2 { font-size: 20px; margin: 28px 0 8px; }
+.lead { font-size: 18px; } .muted { color: var(--muted); } .err { color: var(--err); }
+label { display: block; margin: 10px 0; font-size: 14px; color: var(--muted); }
+input, textarea, select { display: block; width: 100%; margin-top: 4px; padding: 8px; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+fieldset { border: 1px solid var(--line); border-radius: 10px; margin: 12px 0; padding: 4px 12px; }
+.row { display: flex; flex-wrap: wrap; gap: 12px; } .row label { flex: 1 1 120px; }
+button, .cid-btn { font: inherit; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; margin: 4px 4px 4px 0; }
+button.quiet { background: transparent; color: var(--muted); border-color: var(--line); }
+.cid-wrap { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; } .cid-who { font-size: 14px; color: var(--muted); } .cid-err { color: var(--err); font-size: 14px; }
+.runs { list-style: none; padding: 0; } .runs li { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
+.st { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.st-done { color: #067647; } .st-failed { color: var(--err); }
+iframe { width: 100%; height: 80vh; border: 1px solid var(--line); border-radius: 10px; margin-top: 16px; background: #fff; }
+footer { text-align: center; color: var(--muted); font-size: 13px; padding: 24px 16px; border-top: 1px solid var(--line); }

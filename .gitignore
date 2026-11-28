@@ -1,0 +1,4 @@
+*.log
+*.tgz
+__pycache__/
+*.gguf

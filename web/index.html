@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zerkalo™</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/cumulus-id.js" data-issuer="{{CID_ISSUER}}" data-client="zerkalo" defer></script>
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <span class="brand">ZERKALO™</span>
+  <span data-cumulus-id data-label="Войти через Cumulus ID" data-create-label="Создать Cumulus ID" data-sign-out-label="Выйти"></span>
+</header>
+<main>
+  <section id="out" class="intro">
+    <h1>Reflexive simulation</h1>
+    <p class="lead">Build a synthetic public, rehearse a message inside it and read the forecast.
+      Runs happen on this server in Russia with a local model; nothing you enter leaves it.</p>
+    <p class="muted">Sign in with Cumulus ID to start.</p>
+  </section>
+  <section id="in" hidden>
+    <form id="new">
+      <h2>New run</h2>
+      <label>Name <input name="name" maxlength="120" required></label>
+      <label>Proposition (+1 = support) <input name="proposition" maxlength="400" required
+        placeholder="Residents support the weekend pedestrian zone"></label>
+      <label>Goal <select name="goal"><option value="increase">Increase support</option><option value="decrease">Decrease support</option></select></label>
+      <label>Context <textarea name="context" maxlength="4000" rows="3"></textarea></label>
+      <label>Brief (news, research, transcripts) <textarea name="brief" maxlength="20000" rows="5"></textarea></label>
+      <fieldset>
+        <legend>Message under test</legend>
+        <label>Source <input name="source" maxlength="120" value="Owned outlet"></label>
+        <label>Text <textarea name="text" maxlength="2000" rows="3" required></textarea></label>
+        <div class="row">
+          <label>Stance <input name="stance" type="number" min="-1" max="1" step="0.1" value="0.8"></label>
+          <label>Reach <input name="reach" type="number" min="0" max="1" step="0.05" value="0.15"></label>
+          <label>Round <input name="inject_round" type="number" min="1" max="12" value="2"></label>
+        </div>
+      </fieldset>
+      <div class="row">
+        <label>Language <input name="language" maxlength="40" value="Russian"></label>
+        <label>Public <input name="n_agents" type="number" min="20" max="300" value="120"></label>
+        <label>Reasoning agents <input name="n_llm_agents" type="number" min="0" max="24" value="8"></label>
+        <label>Rounds <input name="rounds" type="number" min="2" max="12" value="6"></label>
+      </div>
+      <button type="submit">Start run</button>
+      <p id="msg" class="muted" role="status"></p>
+    </form>
+    <h2>Your runs</h2>
+    <ul id="runs" class="runs"></ul>
+    <iframe id="report" title="Forecast report" sandbox="" hidden></iframe>
+  </section>
+</main>
+<footer>Infinitum Corporation® · Zerkalo™ Russia</footer>
+</body>
+</html>
