@@ -4,6 +4,8 @@
 # GitHub, PyPI or Hugging Face, which are often unreachable from inside Russia.
 # Usage: bash scripts/deploy.sh            (everything comes from site.env)
 #        DRY_RUN=1 bash scripts/deploy.sh  (build the package only, keep the .tgz here; no model download)
+# Remote commands are built here on purpose (paths and sums from site.env), so:
+# shellcheck disable=SC2029,SC2016
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # shellcheck source=/dev/null
@@ -38,7 +40,7 @@ cp -r "$TMP/src/zerkalo" "$TMP/src/LICENSE" "$TMP/src/THIRD_PARTY_NOTICES" "$TMP
 retry "$PY" -m pip download -q --only-binary=:all: --implementation cp --python-version 3.12 \
   --platform manylinux2014_x86_64 --platform manylinux_2_17_x86_64 --platform manylinux_2_28_x86_64 \
   -d "$TMP/pkg/wheels" "pydantic>=2.6" "networkx>=3.2" "pyyaml>=6.0"
-if ls "$TMP/pkg/wheels" | grep -qi '^anthropic'; then echo "[$NAME] anthropic must not be shipped" >&2; exit 1; fi
+if compgen -G "$TMP/pkg/wheels/[aA]nthropic*" >/dev/null; then echo "[$NAME] anthropic must not be shipped" >&2; exit 1; fi
 cp -r server web "$TMP/pkg/"
 fetch "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_BUILD/llama-$LLAMA_BUILD-bin-ubuntu-x64.tar.gz" \
   "llama-$LLAMA_BUILD-bin-ubuntu-x64.tar.gz" "$LLAMA_SHA256"
