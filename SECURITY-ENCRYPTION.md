@@ -31,8 +31,9 @@ each one its own subkey; GCM nonces are fresh random 96-bit values.
 - `INF512_MASTER_KEY` env var on the server: exactly 64 bytes as 128 hex chars or base64.
   Generate with `python -c "import secrets; print(secrets.token_hex(64))"`.
 - One key per deployment (set once per user/org/device would also work — envelopes are
-  independent). It lives in `/etc/zerkalo.env` (mode 0644, root-owned) on the server,
-  referenced by the systemd unit. It is **never committed** to this repo.
+  independent). It lives in `/etc/zerkalo.env` (mode 0640, root-owned, readable by the
+  service user only) on the server, referenced by the systemd unit. It is **never
+  committed** to this repo.
 - Rotation: re-seal by writing new envelopes (the API's read path re-seals plaintext and
   files can be re-written with `seal_gcm` under a new key); old backups keep their old key.
   A key-change procedure script is deliberately not included yet — see limits below.
