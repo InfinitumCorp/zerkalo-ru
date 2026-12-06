@@ -36,7 +36,7 @@ jobs:
           . ./site.env
           mkdir -p /tmp/z && tar -xzf /tmp/zerkalo.tgz -C /tmp/z
           python -m venv /tmp/venv
-          /tmp/venv/bin/pip install -q --no-index --find-links /tmp/z/wheels pydantic networkx pyyaml cryptography pytest
+          /tmp/venv/bin/pip install -q --no-index --find-links /tmp/z/wheels pydantic networkx pyyaml cryptography
           ! /tmp/venv/bin/python -c 'import anthropic'
           PYTHONPATH=/tmp/z/zerkalo-src /tmp/venv/bin/python -m unittest tests.test_app -v
       - name: inf512-v1 crypto tests (KAT, tamper, migration, Node parity)

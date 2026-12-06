@@ -43,7 +43,7 @@ if ! sudo test -x "$REL/venv/bin/python"; then
     sudo test -f "$REL.tmp/$f" || { echo "[$NAME] package has no $f" >&2; exit 1; }
   done
   sudo python3 -m venv "$REL.tmp/venv"
-  sudo "$REL.tmp/venv/bin/pip" install -q --no-index --find-links "$REL.tmp/wheels" pydantic networkx pyyaml
+  sudo "$REL.tmp/venv/bin/pip" install -q --no-index --find-links "$REL.tmp/wheels" pydantic networkx pyyaml cryptography
   if sudo "$REL.tmp/venv/bin/python" -c 'import anthropic' 2>/dev/null; then echo "[$NAME] anthropic is installed" >&2; exit 1; fi
   sudo rm -rf "$REL.tmp/wheels"
   sudo chown -R root:root "$REL.tmp" && sudo chmod -R a+rX,go-w "$REL.tmp"
