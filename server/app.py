@@ -4,14 +4,21 @@ People sign in with Cumulus ID Russia; each run happens on this server with a lo
 (llama.cpp's OpenAI-compatible server), and its files stay under ZERKALO_DATA. Standard library only.
 It refuses to start if a Claude key or the anthropic package is present, so nothing can fall back to Claude.
 
+Stored runs are encrypted at rest with inf512-v1 ("512-bit key material": a 64-byte master key, AES-256-GCM
+envelopes, HKDF-SHA-512) when INF512_MASTER_KEY is set; without it behaviour is unchanged (plaintext plus
+one logged warning). The pinned zerkalo engine is not inf512-aware and reads its inputs from disk, so
+files are written plaintext while a run is queued/running and sealed once it reaches a terminal state;
+legacy plaintext directories migrate transparently on read. See SECURITY-ENCRYPTION.md.
+
 Env: HOST, PORT, ZERKALO_DATA, CID_ISSUER, ZERKALO_PYTHON, ZERKALO_OPEN_WEIGHTS_URL, ZERKALO_MODEL,
-ZERKALO_CONCURRENCY, ZERKALO_DAILY_RUNS, ZERKALO_RUN_TIMEOUT, ZERKALO_MOCK (tests only).
+ZERKALO_CONCURRENCY, ZERKALO_DAILY_RUNS, ZERKALO_RUN_TIMEOUT, INF512_MASTER_KEY, ZERKALO_MOCK (tests only).
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import queue
 import re
@@ -27,6 +34,10 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import inf5  # local module: thin port of third_party/inf512-v1
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 ENV = os.environ
 HOST = ENV.get("HOST", "127.0.0.1")
 PORT = int(ENV.get("PORT", "7360"))
@@ -46,6 +57,45 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' 
 RUN_ID = re.compile(r"^[a-z0-9]{16}$")
 LIMITS = {"name": 120, "proposition": 400, "context": 4000, "brief": 20000, "language": 40, "label": 40,
           "source": 120, "text": 2000}
+
+
+def master_key() -> bytes | None:
+    """The inf512-v1 master key (INF512_MASTER_KEY, 64 bytes hex/base64), or None.
+
+    None means: store plaintext and have said so once at startup. A malformed value
+    also falls back to plaintext (inf5.load_master logs the warning)."""
+    return inf5.load_master(ENV)
+
+
+def seal_run(run: Path) -> None:
+    """Encrypt a finished run's files at rest (inf512-v1 GCM when a master key is set).
+
+    The engine reads scenario.yaml/brief.md directly from disk while queued/running,
+    so everything is written plaintext and sealed only here, once the run is over."""
+    m = master_key()
+    if m is None:
+        if not hasattr(seal_run, "_warned"):
+            logging.getLogger("zerkalo").warning(
+                "INF512_MASTER_KEY is not set; stored runs are kept as plaintext. "
+                "Set it to a 64-byte hex key to enable inf512-v1 encryption at rest.")
+            seal_run._warned = True
+        return
+    store = inf5.Store(m)
+    for name in ("meta.json", "scenario.yaml", "brief.md"):
+        f = run / name
+        if not f.is_file():
+            continue
+        data = f.read_bytes()
+        if not inf5.has_inf5_header(data):
+            store.write(f, data)
+    out = run / "out"
+    if out.is_dir():
+        for f in sorted(out.rglob("*")):
+            if f.is_file() and not inf5.has_inf5_header((data := f.read_bytes())):
+                try:
+                    store.write(f, data)
+                except OSError:
+                    pass
 
 
 def refuse_claude() -> None:
@@ -105,20 +155,62 @@ _tickets_lock = threading.Lock()
 _meta_lock = threading.Lock()
 
 
+def _store() -> "inf5.Store | None":
+    m = master_key()
+    return inf5.Store(m) if m else None
+
+
 def read_meta(run: Path) -> dict:
+    f = run / "meta.json"
     try:
-        return json.loads((run / "meta.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        raw = f.read_bytes()
+    except OSError:
         return {}
+    s = _store()
+    # With a master key, Store.read opens INF5 envelopes and migrates legacy
+    # plaintext in place on first access. Without one, files stay as they are.
+    try:
+        data = (s.read(f, name="meta.json") if s else raw).decode("utf-8")
+        meta = json.loads(data)
+    except (OSError, ValueError, inf5.Inf5Error):
+        return {}
+    # A legacy (pre-inf512) directory migrates as a whole the first time it is read
+    # after it finished, so no plaintext copy lingers next to sealed runs. Never
+    # mid-run: the engine reads scenario.yaml/brief.md from disk until it exits.
+    if s and not inf5.has_inf5_header(raw) and meta.get("status") not in ("queued", "running"):
+        try:
+            seal_run(run)
+        except OSError:
+            pass
+    return meta
 
 
 def write_meta(run: Path, **kv) -> dict:
     with _meta_lock:
         m = read_meta(run)
         m.update(kv)
-        tmp = run / "meta.json.tmp"
-        tmp.write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(run / "meta.json")
+        s = _store()
+        blob = json.dumps(m, ensure_ascii=False).encode("utf-8")
+        f = run / "meta.json"
+        # Keep plaintext meta while the run is queued/running (the engine must be able
+        # to read scenario.yaml/brief.md from disk; nothing secrets-harmful is written
+        # mid-run), and keep whichever form the file already had otherwise.
+        running = m.get("status") in ("queued", "running")
+        raw = f.read_bytes() if f.exists() else b""
+        try:
+            if s and not running and (not raw or inf5.has_inf5_header(raw)):
+                s.write(f, blob, name="meta.json")
+            else:
+                tmp = run / f"meta.json.{os.getpid()}.{threading.get_ident()}.tmp"
+                tmp.write_bytes(blob)
+                tmp.replace(f)
+        except OSError as e:
+            logging.getLogger("zerkalo").warning("could not persist %s meta update: %s", run.name, e)
+            if kv.get("status") == "done":
+                # Never lose a finished run over an encryption hiccup: retry once as plaintext.
+                tmp = run / f"meta.json.{os.getpid()}.{threading.get_ident()}.tmp"
+                tmp.write_bytes(blob)
+                tmp.replace(f)
         return m
 
 
@@ -186,6 +278,7 @@ def worker() -> None:
             execute(run)
         except Exception as e:  # keep the worker alive
             write_meta(run, status="failed", error=f"internal error: {type(e).__name__}")
+            seal_run(run)
         finally:
             jobs.task_done()
 
@@ -203,10 +296,12 @@ def execute(run: Path) -> None:
             rc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, timeout=TIMEOUT, cwd=run).returncode
         except subprocess.TimeoutExpired:
             write_meta(run, status="failed", error="the run took too long", finished=now_iso())
+            seal_run(run)
             return
     reports = sorted(out.glob("*/report.html"))
     if rc != 0 or not reports:
         write_meta(run, status="failed", error=f"zerkalo exited with {rc}", finished=now_iso())
+        seal_run(run)
         return
     summary = {}
     for f in ("summary.json", "forecast.json"):
@@ -221,6 +316,8 @@ def execute(run: Path) -> None:
     write_meta(run, status="done", finished=now_iso(), report=str(reports[-1].relative_to(run)),
                headline=fc.get("headline"), confidence=fc.get("confidence"),
                baseline=sm.get("baseline_support"), final=sm.get("final_support"))
+    # The run is over: nothing reads these files raw any more, so seal them at rest.
+    seal_run(run)
 
 
 def now_iso() -> str:
@@ -289,7 +386,11 @@ class Handler(BaseHTTPRequestHandler):
                 exp, rep = _tickets.pop(m.group(1), (0, None))
             if not rep or exp < time.time() or not rep.is_file():
                 return self.send(404, {"error": "expired"})
-            return self.send(200, rep.read_bytes(), "text/html; charset=utf-8",
+            raw = rep.read_bytes()
+            if inf5.has_inf5_header(raw):
+                s = _store()
+                raw = s.read(rep) if s else b""
+            return self.send(200, raw, "text/html; charset=utf-8",
                              {"content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'",
                               "x-frame-options": "SAMEORIGIN"})
         if not path.startswith("/v1/"):
@@ -372,6 +473,10 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     refuse_claude()
+    if master_key() is None:
+        logging.getLogger("zerkalo").warning(
+            "INF512_MASTER_KEY is not set; stored runs are kept as plaintext. "
+            "Set it to a 64-byte hex key to enable inf512-v1 encryption at rest.")
     (DATA / "users").mkdir(parents=True, exist_ok=True, mode=0o700)
     threading.Thread(target=worker, daemon=True).start()
     requeue()

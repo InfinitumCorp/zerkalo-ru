@@ -94,8 +94,16 @@ ZERKALO_OPEN_WEIGHTS_URL=http://127.0.0.1:$LLM_PORT/v1
 ZERKALO_MODEL=$MODEL_ALIAS
 ZERKALO_CONCURRENCY=1
 ZERKALO_DAILY_RUNS=${DAILY_RUNS:-5}
+INF512_MASTER_KEY_PLACEHOLDER
 ENV
-sudo chmod 644 /etc/zerkalo.env
+# inf512-v1 master key for encryption at rest: generated once, kept out of git and out of
+# this script's output. An existing key is never overwritten (it would orphan sealed runs).
+if ! sudo grep -q '^INF512_MASTER_KEY=' /etc/zerkalo.env; then
+  sudo sed -i "s|^INF512_MASTER_KEY_PLACEHOLDER.*|INF512_MASTER_KEY=$(python3 -c 'import secrets; print(secrets.token_hex(64))')|" /etc/zerkalo.env
+else
+  sudo sed -i '/^INF512_MASTER_KEY_PLACEHOLDER/d' /etc/zerkalo.env
+fi
+sudo chown root:root /etc/zerkalo.env && sudo chmod 640 /etc/zerkalo.env && sudo setfacl -m u:zerkalo:r-- /etc/zerkalo.env 2>/dev/null || true
 if sudo grep -q '^ANTHROPIC' /etc/zerkalo.env; then echo "[$NAME] no Claude keys on the Russia server" >&2; exit 1; fi
 
 sudo tee /etc/systemd/system/zerkalo.service >/dev/null <<UNIT
