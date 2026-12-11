@@ -37,9 +37,10 @@ tar --force-local -xzf "$TMP/src.tgz" --strip-components=1 -C "$TMP/src" 2>/dev/
 cp -r "$TMP/src/zerkalo" "$TMP/src/LICENSE" "$TMP/src/THIRD_PARTY_NOTICES" "$TMP/pkg/zerkalo-src/"
 [ -d "$TMP/src/data" ] && cp -r "$TMP/src/data" "$TMP/pkg/zerkalo-src/"
 # Runtime dependencies for Ubuntu 24.04's Python 3.12, never the anthropic SDK.
+# cryptography is needed by server/inf5.py (inf512-v1 encryption at rest).
 retry "$PY" -m pip download -q --only-binary=:all: --implementation cp --python-version 3.12 \
   --platform manylinux2014_x86_64 --platform manylinux_2_17_x86_64 --platform manylinux_2_28_x86_64 \
-  -d "$TMP/pkg/wheels" "pydantic>=2.6" "networkx>=3.2" "pyyaml>=6.0"
+  -d "$TMP/pkg/wheels" "pydantic>=2.6" "networkx>=3.2" "pyyaml>=6.0" "cryptography>=42"
 if compgen -G "$TMP/pkg/wheels/[aA]nthropic*" >/dev/null; then echo "[$NAME] anthropic must not be shipped" >&2; exit 1; fi
 cp -r server web "$TMP/pkg/"
 fetch "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_BUILD/llama-$LLAMA_BUILD-bin-ubuntu-x64.tar.gz" \
